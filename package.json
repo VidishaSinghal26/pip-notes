@@ -9,5 +9,8 @@
   "devDependencies": {
     "electron": "^45.8.3",
     "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.pipnotes.app"
   }
 }
