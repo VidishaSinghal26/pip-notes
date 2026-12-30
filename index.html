@@ -1,0 +1,179 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>PIP Notes</title>
+<style>
+  :root { --ink:#1d2b28; --c0:#eef4f2; --c1:#fdf3b8; --c2:#d3f1df; --c3:#fbdde6; color-scheme: light; }
+  :root[data-theme="dark"] { --ink:#e4efec; --c0:#17211f; --c1:#3a3414; --c2:#14362a; --c3:#3d1f29; color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body { display: flex; flex-direction: column; background: var(--paper); color: var(--ink); font: 13px/1.6 "Segoe UI", system-ui, sans-serif; }
+  .row { display: flex; align-items: center; gap: 2px; padding: 3px 6px; flex: none; }
+  header { -webkit-app-region: drag; height: 36px; background: #1f5c50; color: #fff; }
+  header span { flex: 1; padding-left: 6px; }
+  button { -webkit-app-region: no-drag; background: none; border: 0; border-radius: 6px; color: inherit; font: inherit; cursor: pointer; padding: 2px 7px; }
+  button:hover { background: #8884; }
+  #tabs { overflow-x: auto; }
+  #tabs button { flex: none; max-width: 130px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-bottom: 2px solid transparent; }
+  #tabs button.on { border-bottom-color: currentColor; font-weight: 600; }
+  input { font: inherit; color: inherit; background: #8882; border: 0; border-radius: 6px; padding: 2px 6px; min-width: 0; }
+  #search { margin: 0 8px; flex: none; }
+  textarea { flex: 1; resize: none; border: 0; outline: 0; padding: 10px 12px; background: transparent; color: inherit; font: inherit; font-size: var(--size); }
+  .swatch { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 1px solid #8888; flex: none; }
+  footer { font-size: 12px; }
+  #status { flex: 1; text-align: right; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <header class="row"><span>PIP Notes</span>
+    <button id="find" title="Search">🔍</button><button id="theme" title="Light or dark">◐</button>
+    <button id="fold" title="Collapse or expand">▴</button><button id="hide" title="Hide to tray">–</button>
+    <button id="close" title="Quit">×</button></header>
+  <div class="row" id="tabs"></div>
+  <input id="search" placeholder="Search all notes" hidden>
+  <div class="row">
+    <button id="add" title="New note (Ctrl+T)">＋</button><button id="bullet" title="Bullet (Ctrl+B)">•</button>
+    <button id="check" title="Checklist (Ctrl+L)">☑</button><button id="smaller" title="Smaller text">A−</button>
+    <button id="bigger" title="Larger text">A+</button><span id="colors" class="row"></span>
+    <button id="del" title="Delete note">🗑</button></div>
+  <textarea id="note" placeholder="The first line becomes the note's name."></textarea>
+  <footer class="row">
+    <input id="when" type="datetime-local" title="Reminder for this note"><button id="remindBtn">Set</button>
+    <input id="fade" type="range" min="0.35" max="1" step="0.05" title="Transparency" style="width:70px">
+    <span id="status">Saved</span><button id="undo" hidden>Undo delete</button></footer>
+<script>
+const $ = id => document.getElementById(id);
+const note = $('note'), tabs = $('tabs'), search = $('search');
+const read = k => JSON.parse(localStorage.getItem(k) || 'null');
+let data = read('notes2');
+if (!data) {  // carry over notes from the earlier versions
+  const old = read('notes') || { current: 0, notes: [localStorage.getItem('note') || ''] };
+  data = { current: old.current, notes: old.notes.map(t => ({ t, c: 0, r: '' })),
+           size: 14, fade: 1, theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' };
+}
+let removed = null, folded = false;
+const cur = () => data.notes[data.current];
+const save = () => { localStorage.setItem('notes2', JSON.stringify(data)); $('status').textContent = 'Saved'; };
+const title = (n, i) => n.t.split('\n')[0].replace(/^[•☐☑]\s*/, '') || 'Note ' + (i + 1);
+
+function drawTabs() {
+  const q = search.value.toLowerCase();
+  tabs.replaceChildren();
+  data.notes.forEach((n, i) => {
+    if (q && !n.t.toLowerCase().includes(q)) return;
+    const b = document.createElement('button');
+    b.textContent = title(n, i);
+    if (i === data.current) b.className = 'on';
+    b.onclick = () => { data.current = i; show(); };
+    tabs.append(b);
+  });
+  if (!tabs.children.length) tabs.textContent = 'No matching notes';
+}
+function show() {
+  document.documentElement.dataset.theme = data.theme;
+  document.body.style.setProperty('--paper', `var(--c${cur().c})`);
+  document.body.style.setProperty('--size', data.size + 'px');
+  note.value = cur().t;
+  drawTabs(); save(); showReminder(); note.focus();
+}
+note.oninput = () => { cur().t = note.value; drawTabs(); save(); };
+
+[0, 1, 2, 3].forEach(c => {
+  const b = document.createElement('button');
+  b.className = 'swatch'; b.title = 'Note colour';
+  b.style.background = `var(--c${c})`;
+  b.onclick = () => { cur().c = c; show(); };
+  $('colors').append(b);
+});
+$('add').onclick = () => { search.value = ''; data.current = data.notes.push({ t: '', c: 0, r: '' }) - 1; show(); };
+$('del').onclick = () => {
+  removed = { n: cur(), i: data.current };
+  data.notes.splice(data.current, 1);
+  if (!data.notes.length) data.notes.push({ t: '', c: 0, r: '' });
+  data.current = Math.max(0, data.current - 1);
+  $('undo').hidden = false; show();
+};
+$('undo').onclick = () => {
+  data.notes.splice(removed.i, 0, removed.n);
+  data.current = removed.i; removed = null;
+  $('undo').hidden = true; show();
+};
+
+function replace(from, to, text) {  // keeps Ctrl+Z working
+  note.focus(); note.setSelectionRange(from, to);
+  document.execCommand(text ? 'insertText' : 'delete', false, text);
+}
+const lineStart = () => note.selectionStart ? note.value.lastIndexOf('\n', note.selectionStart - 1) + 1 : 0;
+function mark(symbol) {
+  const s = lineStart(), caret = note.selectionStart, old = note.value.slice(s, s + 2);
+  let next = symbol + ' ';
+  if (symbol === '•' && old === '• ') next = '';
+  if (symbol === '☐' && old === '☐ ') next = '☑ ';
+  const had = /^[•☐☑] /.test(old) ? 2 : 0;
+  replace(s, s + had, next);
+  const pos = Math.max(s + next.length, caret + next.length - had);
+  note.setSelectionRange(pos, pos);
+}
+$('bullet').onclick = () => mark('•');
+$('check').onclick = () => mark('☐');
+note.onclick = () => {  // click a box to tick or untick it
+  const s = lineStart(), p = note.selectionStart, box = note.value[s];
+  if (p === note.selectionEnd && p - s <= 1 && (box === '☐' || box === '☑')) {
+    replace(s, s + 1, box === '☐' ? '☑' : '☐');
+    note.setSelectionRange(s + 2, s + 2);
+  }
+};
+note.onkeydown = e => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+  const s = lineStart(), line = note.value.slice(s, note.selectionStart), m = line.match(/^([•☐☑]) /);
+  if (!m) return;
+  e.preventDefault();
+  if (line.length === 2) replace(s, note.selectionStart, '');
+  else replace(note.selectionStart, note.selectionEnd, '\n' + (m[1] === '•' ? '• ' : '☐ '));
+};
+document.onkeydown = e => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const id = { t: 'add', b: 'bullet', l: 'check', f: 'find' }[e.key.toLowerCase()];
+  if (id) { e.preventDefault(); $(id).click(); }
+};
+
+$('find').onclick = () => { search.hidden = !search.hidden; search.value = ''; drawTabs(); (search.hidden ? note : search).focus(); };
+search.oninput = drawTabs;
+$('theme').onclick = () => { data.theme = data.theme === 'dark' ? 'light' : 'dark'; show(); };
+$('smaller').onclick = () => { data.size = Math.max(11, data.size - 1); show(); };
+$('bigger').onclick = () => { data.size = Math.min(24, data.size + 1); show(); };
+$('fade').value = data.fade;
+$('fade').oninput = e => { data.fade = Number(e.target.value); pip.opacity(data.fade); save(); };
+$('fold').onclick = () => { folded = !folded; $('fold').textContent = folded ? '▾' : '▴'; pip.collapse(folded); };
+$('hide').onclick = () => pip.hide();
+$('close').onclick = () => window.close();
+$('remindBtn').onclick = () => {
+  if (cur().r) { cur().r = ''; save(); showReminder(); return; }
+  const v = $('when').value;
+  if (!v || new Date(v) <= new Date()) { $('status').textContent = 'Pick a later time'; return; }
+  cur().r = v; save(); showReminder();
+};
+$('when').oninput = () => { if (cur().r) { cur().r = ''; save(); } $('remindBtn').textContent = 'Set'; };
+// Shows this note's reminder, or suggests a time 10 minutes from now
+function showReminder() {
+  const r = cur().r, d = new Date(Date.now() + 600000);
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  $('when').value = r || d.toISOString().slice(0, 16);
+  $('remindBtn').textContent = r ? 'Cancel' : 'Set';
+  if (r) $('status').textContent = '⏰ On';
+}
+setInterval(() => {
+  data.notes.forEach((n, i) => {
+    if (n.r && new Date(n.r) <= new Date()) {
+      n.r = ''; pip.remind(title(n, i)); save();
+      if (i === data.current) showReminder();
+    }
+  });
+}, 1000);
+pip.opacity(data.fade);
+show();
+</script>
+</body>
+</html>
